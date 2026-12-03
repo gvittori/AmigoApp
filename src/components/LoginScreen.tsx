@@ -1,29 +1,27 @@
 import React, { useState } from 'react';
-import { UserProfile, UserRole } from '../types/amigo';
+import { UserProfile, DEFAULT_USER_AVATAR } from '../types/amigo';
 import { Button } from './ui/Button';
-import { Shield, Mail, Lock, Eye, EyeOff, User, ArrowRight, Sparkles, Building2, UserCheck, KeyRound } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import logoAmigo from '../assets/images/amigoLogo2.jpg';
+import { supabase, translateAuthError } from '../lib/supabaseClient';
 
 interface LoginScreenProps {
-  users: UserProfile[];
   initialEmail?: string;
   initialPassword?: string;
-  onLogin: (user: UserProfile, emailEntered?: string, passwordEntered?: string) => void;
-  onRegister: (newUser: UserProfile) => void;
+  onLoginSuccess: (profile: UserProfile, emailEntered?: string, passwordEntered?: string) => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
-  users,
-  initialEmail = 'asuarez@gmail.com',
-  initialPassword = 'Asuarez1',
-  onLogin,
-  onRegister,
+  initialEmail = '',
+  initialPassword = '',
+  onLoginSuccess,
 }) => {
   const [isRegistering, setIsRegistering] = useState(false);
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState(initialPassword);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [loading, setLoading] = useState(false);
 
   // Registration fields
   const [regName, setRegName] = useState('');
@@ -32,28 +30,77 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [regPhone, setRegPhone] = useState('+598 ');
   const [regNeighborhood, setRegNeighborhood] = useState('Pocitos, Montevideo');
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setLoading(true);
 
-    const found = users.find(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-    );
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    if (!found) {
-      setErrorMsg('No se encontró ninguna cuenta con este correo.');
-      return;
+      if (error) {
+        setErrorMsg(translateAuthError(error.message));
+        setLoading(false);
+        return;
+      }
+
+      if (data.user) {
+        const u = data.user;
+        const meta = u.user_metadata || {};
+
+        const { data: dbProfile, error: dbError } = await supabase
+          .from('users')
+          .select('*')
+          .eq('id', u.id)
+          .maybeSingle();
+
+        if (dbError) {
+          console.error('Error al leer perfil desde public.users:', dbError.message);
+        }
+
+        const normalizeRole = (rawRole: unknown): UserProfile['role'] => {
+          const val = typeof rawRole === 'string' ? rawRole.trim().toLowerCase() : '';
+          if (val === 'admin' || val === 'business' || val === 'standard') return val;
+          return 'standard';
+        };
+
+        const profile: UserProfile = dbProfile
+          ? {
+              id: dbProfile.id,
+              email: dbProfile.email || u.email || email.trim(),
+              username: dbProfile.username || meta.username || email.split('@')[0] || 'Usuario',
+              role: normalizeRole(dbProfile.role ?? meta.role),
+              phone: dbProfile.phone || '+598 99 000 000',
+              score: dbProfile.score ?? 50,
+              avatarUrl: dbProfile.avatar_url || meta.avatarUrl || DEFAULT_USER_AVATAR,
+              neighborhood: dbProfile.neighborhood || 'Montevideo',
+            }
+          : {
+              id: u.id,
+              email: u.email || email.trim(),
+              username: meta.username || email.split('@')[0] || 'Usuario',
+              role: normalizeRole(meta.role),
+              phone: meta.phone || '+598 99 000 000',
+              score: 50,
+              avatarUrl: meta.avatarUrl || DEFAULT_USER_AVATAR,
+              neighborhood: meta.neighborhood || 'Montevideo',
+            };
+
+        onLoginSuccess(profile, email, password);
+      } else {
+        setErrorMsg('No se pudo obtener la sesión de usuario.');
+        setLoading(false);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Error al iniciar sesión');
+      setLoading(false);
     }
-
-    if (found.password && found.password !== password) {
-      setErrorMsg('Contraseña incorrecta.');
-      return;
-    }
-
-    onLogin(found, email, password);
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -62,26 +109,49 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    const existing = users.find(u => u.email.toLowerCase() === regEmail.trim().toLowerCase());
-    if (existing) {
-      setErrorMsg('Ya existe una cuenta con este correo electrónico.');
-      return;
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: regEmail.trim(),
+        password: regPassword,
+        options: {
+          data: {
+            username: regName.trim(),
+            role: 'standard',
+            phone: regPhone || '+598 99 000 000',
+            neighborhood: regNeighborhood || 'Montevideo',
+          },
+        },
+      });
+
+      if (error) {
+        setErrorMsg(translateAuthError(error.message));
+        setLoading(false);
+        return;
+      }
+
+      const u = data.user;
+      if (u) {
+        const profile: UserProfile = {
+          id: u.id,
+          email: u.email || regEmail.trim(),
+          username: regName.trim(),
+          role: 'standard',
+          phone: regPhone || '+598 99 000 000',
+          score: 50,
+          avatarUrl: DEFAULT_USER_AVATAR,
+          neighborhood: regNeighborhood || 'Montevideo',
+        };
+        onLoginSuccess(profile, regEmail, regPassword);
+      } else {
+        setErrorMsg('Cuenta creada con éxito. Ya puedes iniciar sesión.');
+        setIsRegistering(false);
+        setLoading(false);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Error al registrarse');
+      setLoading(false);
     }
-
-    const newUser: UserProfile = {
-      id: `usr-${Date.now()}`,
-      email: regEmail.trim(),
-      password: regPassword,
-      username: regName.trim(),
-      role: 'estandar',
-      phone: regPhone || '+598 99 000 000',
-      score: 50,
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      neighborhood: regNeighborhood || 'Montevideo',
-    };
-
-    onRegister(newUser);
-    onLogin(newUser, regEmail, regPassword);
   };
 
   return (
@@ -142,7 +212,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ej. asuarez@gmail.com"
+                  placeholder="ej. usuario@correo.com"
                   required
                   className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 text-slate-900 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white transition"
                 />
@@ -154,9 +224,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <label className="block text-xs font-bold text-slate-700">
                   Contraseña
                 </label>
-                <a href="#forgot" onClick={(e) => { e.preventDefault(); alert("Por favor contacta a soporte."); }} className="text-[11px] font-semibold text-amber-600 hover:underline">
-                  ¿Olvidaste tu contraseña?
-                </a>
               </div>
               <div className="relative">
                 <Lock className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
@@ -178,15 +245,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs py-1">
-              <label className="flex items-center gap-2 cursor-pointer text-slate-600">
-                <input type="checkbox" defaultChecked className="rounded border-slate-300 text-amber-600 focus:ring-amber-400" />
-                <span>Recordar mi sesión</span>
-              </label>
-            </div>
-
-            <Button type="submit" className="w-full py-3 rounded-2xl font-extrabold text-sm shadow-lg">
-              <span>Ingresar</span>
+            <Button type="submit" disabled={loading} className="w-full py-3 rounded-2xl font-extrabold text-sm shadow-lg">
+              <span>{loading ? 'Ingresando...' : 'Ingresar'}</span>
               <ArrowRight className="w-4 h-4 ml-1" />
             </Button>
           </form>
@@ -260,8 +320,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               Para cuentas de Negocio o Veterinarias, contactar a la administracion.
             </div>
 
-            <Button type="submit" className="w-full py-3 rounded-2xl font-extrabold text-sm shadow-lg mt-2">
-              Crear Cuenta y Entrar
+            <Button type="submit" disabled={loading} className="w-full py-3 rounded-2xl font-extrabold text-sm shadow-lg mt-2">
+              {loading ? 'Creando cuenta...' : 'Crear Cuenta y Entrar'}
             </Button>
           </form>
         )}

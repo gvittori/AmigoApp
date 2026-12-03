@@ -33,7 +33,7 @@ app.post('/api/ai/chat', async (req, res) => {
       : 'You are AMIGO AI, an expert pet rescue specialist and canine emergency assistant. Give practical, warm, and direct advice for finding lost dogs, calming frightened animals, and coordinating volunteers.';
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: message,
       config: {
         systemInstruction,
@@ -72,7 +72,7 @@ app.post('/api/ai/flyer', async (req, res) => {
       Return a social-media ready format with emojis and clear calls to action.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: prompt,
     });
 
@@ -90,7 +90,7 @@ app.post('/api/ai/noseprint', async (req, res) => {
     const prompt = `Analiza la imagen de la huella nasal u hocico de este perro (${dogName}, ${breed}) y genera un código biométrico único de huella nasal (ej. NP-CDMX-8831) con un puntaje de coincidencia de confianza simulado entre 94.2% y 99.8%. Responde en JSON con { "noseprintCode": string, "confidence": number, "summary": string }`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: [
         { text: prompt },
         {

@@ -53,6 +53,9 @@ export const MapView: React.FC<MapViewProps> = ({
       L.control.zoom({ position: 'bottomright' }).addTo(map);
 
       mapRef.current = map;
+      setTimeout(() => {
+        map.invalidateSize();
+      }, 100);
     }
 
     return () => {
@@ -151,7 +154,7 @@ export const MapView: React.FC<MapViewProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[calc(100vh-130px)] bg-amber-50/30 flex flex-col overflow-hidden">
+    <div className="relative w-full flex-1 h-full bg-amber-50/30 flex flex-col overflow-hidden">
       {/* Top overlay: Filters + Locate Button (removed duplicate top-right Reportar button) */}
       <div className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-auto">
         <div className="flex items-center gap-1.5 p-1 bg-white/95 backdrop-blur-md rounded-2xl border border-amber-200/60 shadow-lg">
@@ -203,7 +206,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
       {/* Bottom Selected Report Preview Card with X close button */}
       {selectedPin && (
-        <div className="absolute bottom-20 left-3 right-3 z-30 max-w-lg mx-auto bg-white/95 backdrop-blur-xl border border-amber-200/90 rounded-3xl p-3.5 sm:p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4 max-h-[calc(100vh-140px)] overflow-y-auto">
+        <div className="absolute bottom-3 left-3 right-3 z-30 max-w-lg mx-auto bg-white/95 backdrop-blur-xl border border-amber-200/90 rounded-3xl p-3.5 sm:p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4 max-h-[calc(100%-88px)] overflow-y-auto">
           <button
             onClick={() => setSelectedPin(null)}
             className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-slate-100/90 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors shadow-sm"

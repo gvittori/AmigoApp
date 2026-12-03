@@ -1,11 +1,13 @@
 import React, { useState, useRef } from 'react';
-import { LostDogReport, formatReportDateTime } from '../types/amigo';
+import { LostDogReport, formatReportDateTime, UserProfile } from '../types/amigo';
 import { X, MapPin, Sparkles, Copy, Check, Eye, Award, CheckCircle2, HeartHandshake, ZoomIn, Plus, Minus } from 'lucide-react';
 import { Button } from './ui/Button';
+import { supabase } from '../lib/supabaseClient';
 
 interface DogDetailModalProps {
   report: LostDogReport;
   onClose: () => void;
+  currentUser?: UserProfile | null;
   onUpdateReportStatus?: (reportId: string, status: 'RESOLVED') => void;
   onAddSighting?: (reportId: string, sightingText: string) => void;
   onAwardPoints?: (points: number) => void;
@@ -14,6 +16,7 @@ interface DogDetailModalProps {
 export const DogDetailModal: React.FC<DogDetailModalProps> = ({
   report,
   onClose,
+  currentUser,
   onUpdateReportStatus,
   onAddSighting,
   onAwardPoints,
@@ -46,7 +49,7 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
       try {
         (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
       } catch {
-        // ignore pointer capture errors if released
+        // ignore
       }
     }
   };
@@ -109,26 +112,47 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
     }
   };
 
-  const handleSightingSubmit = (e: React.FormEvent) => {
+  const handleSightingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sightingText.trim()) return;
-    if (onAddSighting) {
-      onAddSighting(report.id, sightingText);
+    try {
+      await supabase.from('sightings').insert({
+        report_id: report.id,
+        reporter_id: currentUser?.id || null,
+        reporter_name: currentUser?.username || 'Vecino AMIGO',
+        lat: report.lastKnownLocation.lat,
+        lng: report.lastKnownLocation.lng,
+        address_text: report.lastKnownLocation.addressText,
+        notes: sightingText,
+      });
+
+      if (onAddSighting) {
+        onAddSighting(report.id, sightingText);
+      }
+      setSightingSuccess(true);
+      setTimeout(() => {
+        setSightingSuccess(false);
+        setShowSightingModal(false);
+        setSightingText('');
+      }, 1500);
+    } catch (err) {
+      console.error('Error adding sighting:', err);
     }
-    setSightingSuccess(true);
-    setTimeout(() => {
-      setSightingSuccess(false);
-      setShowSightingModal(false);
-      setSightingText('');
-    }, 1500);
   };
 
-  const handleCompleteRescue = () => {
-    if (onUpdateReportStatus) {
-      onUpdateReportStatus(report.id, 'RESOLVED');
-    }
-    if (onAwardPoints) {
-      onAwardPoints(50);
+  const handleCompleteRescue = async () => {
+    try {
+      await supabase.from('reports').update({ status: 'RESOLVED' }).eq('id', report.id);
+      if (onUpdateReportStatus) {
+        onUpdateReportStatus(report.id, 'RESOLVED');
+      }
+      if (onAwardPoints && currentUser) {
+        const newScore = currentUser.score + 50;
+        await supabase.from('users').update({ score: newScore }).eq('id', currentUser.id);
+        onAwardPoints(50);
+      }
+    } catch (err) {
+      console.error('Error completing rescue:', err);
     }
     setRescueCompleted(true);
     setTimeout(() => {
@@ -144,7 +168,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white border border-amber-200 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 my-8">
-        {/* Photo Container with Face / Body Selector and Zoom Option */}
         <div className="relative h-72 sm:h-80 w-full bg-slate-950 overflow-hidden group">
           <img
             src={activePhoto}
@@ -156,7 +179,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-black/40 pointer-events-none"></div>
 
-          {/* Top Left: 2-Photos Thumbnails (2nd photo thumbnail stacked underneath 1st) */}
           {hasTwoPhotos ? (
             <div className="absolute top-4 left-4 flex flex-col gap-2 z-10">
               <button
@@ -199,7 +221,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
             </div>
           )}
 
-          {/* Top Right: Zoom Option & Close Button */}
           <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
             <button
               onClick={handleOpenZoom}
@@ -218,7 +239,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
             </button>
           </div>
 
-          {/* Bottom Title & Status */}
           <div className="absolute bottom-4 left-6 right-6">
             <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider ${
               report.status === 'LOST' ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
@@ -236,12 +256,10 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
         </div>
 
         <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto bg-amber-50/30">
-          {/* Address / Location & Time Banner with Donde and Cuando strictly aligned on same level */}
           <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-sm">
             <div className="flex items-start gap-2.5 text-xs">
               <MapPin className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0 space-y-2">
-                {/* Donde */}
                 <div className="flex items-start gap-2">
                   <span className="font-extrabold text-slate-900 shrink-0 w-16">Donde:</span>
                   <div className="flex-1 min-w-0">
@@ -259,7 +277,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
                   </div>
                 </div>
 
-                {/* Cuando: exactly same level / width as Donde */}
                 <div className="flex items-baseline gap-2 pt-1.5 border-t border-amber-100">
                   <span className="font-extrabold text-slate-900 shrink-0 w-16">Cuando:</span>
                   <span className="font-semibold text-slate-800">
@@ -358,7 +375,7 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
                 <div className="text-center py-6 space-y-3">
                   <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
                   <h4 className="text-base font-black text-slate-900">¡Avistamiento registrado!</h4>
-                  <p className="text-xs text-slate-600">Se ha notificado al dueño y actualizado la ruta en el mapa.</p>
+                  <p className="text-xs text-slate-600">Se ha guardado en la base de datos de avistamientos.</p>
                 </div>
               ) : (
                 <form onSubmit={handleSightingSubmit} className="space-y-4">
@@ -437,13 +454,11 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
           </div>
         )}
 
-        {/* Simple Photo Lightbox (No text, fits properly on mobile, + / - on top left, X outside photo on top right) */}
         {isZoomModalOpen && (
           <div
             className="fixed inset-0 z-70 bg-black/95 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-in fade-in select-none"
             onClick={handleCloseZoom}
           >
-            {/* Top Left: Small + and - icons to increase or decrease zoom */}
             <div
               className="fixed top-4 left-4 sm:top-6 sm:left-6 z-80 flex items-center gap-2"
               onClick={(e) => e.stopPropagation()}
@@ -479,7 +494,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
               </button>
             </div>
 
-            {/* X Close Button positioned outside the photo on top right */}
             <button
               type="button"
               onClick={(e) => {
@@ -493,7 +507,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
               <X className="w-6 h-6 stroke-[2.5]" />
             </button>
 
-            {/* Photo Container - Clean, fitted properly for mobile, zero text */}
             <div
               className="relative max-h-full max-w-full flex items-center justify-center overflow-visible"
               onClick={(e) => e.stopPropagation()}

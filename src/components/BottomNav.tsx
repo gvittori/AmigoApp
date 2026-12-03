@@ -1,9 +1,9 @@
 import React from 'react';
-import { MapPin, Radio, PlusCircle, Heart, Users, Building2, Bot } from 'lucide-react';
+import { MapPin, Radio, PlusCircle, Heart, Users, Building2, LifeBuoy } from 'lucide-react';
 
 interface BottomNavProps {
-  activeTab: 'map' | 'feed' | 'report' | 'mypets' | 'community' | 'businesses' | 'assistant';
-  setActiveTab: (tab: 'map' | 'feed' | 'report' | 'mypets' | 'community' | 'businesses' | 'assistant') => void;
+  activeTab: 'map' | 'feed' | 'report' | 'mypets' | 'community' | 'businesses' | 'support' | 'assistant';
+  setActiveTab: (tab: 'map' | 'feed' | 'report' | 'mypets' | 'community' | 'businesses' | 'support' | 'assistant') => void;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -13,11 +13,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const tabs = [
     { id: 'map', label: 'Mapa', icon: MapPin },
     { id: 'feed', label: 'Reportes', icon: Radio },
-    { id: 'mypets', label: 'Mis Mascotas', icon: Heart },
+    { id: 'mypets', label: 'Mascotas', icon: Heart },
     { id: 'report', label: 'Reportar', icon: PlusCircle, isAction: true },
     { id: 'community', label: 'Comunidad', icon: Users },
     { id: 'businesses', label: 'Negocios', icon: Building2 },
-    { id: 'assistant', label: 'Asistente IA', icon: Bot },
+    { id: 'support', label: 'Soporte', icon: LifeBuoy },
   ];
 
   return (
