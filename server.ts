@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
+import nodemailer from 'nodemailer';
 
 dotenv.config();
 
@@ -117,6 +118,54 @@ app.post('/api/ai/noseprint', async (req, res) => {
       noseprintCode: 'NP-AMIGO-7742',
       confidence: 96.8,
       summary: 'Huella nasal registrada correctamente en la base descentralizada AMIGO.',
+    });
+  }
+});
+
+app.post('/api/support/send', async (req, res) => {
+  try {
+    const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const userEmail = typeof req.body?.userEmail === 'string' ? req.body.userEmail.trim() : '';
+
+    if (!category || !message || !userEmail) {
+      return res.status(400).json({ error: 'Faltan datos obligatorios para enviar el mensaje.' });
+    }
+
+    const smtpUser = process.env.SMTP_USER || 'amigoappdev.uy@gmail.com';
+    const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '';
+    const smtpHost = process.env.SMTP_HOST || 'smtp.gmail.com';
+    const smtpPort = Number(process.env.SMTP_PORT || 465);
+
+    if (!smtpPass) {
+      return res.status(503).json({
+        error: 'El servidor aún no tiene configurada la clave SMTP (SMTP_PASS) para envío automático.',
+      });
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+
+    await transporter.sendMail({
+      from: `"AMIGO Soporte" <${smtpUser}>`,
+      to: 'amigoappdev.uy@gmail.com',
+      replyTo: userEmail,
+      subject: `Soporte - ${category} - ${userEmail}`,
+      text: message,
+    });
+
+    return res.json({ ok: true });
+  } catch (error: any) {
+    console.error('Support email error:', error);
+    return res.status(500).json({
+      error: 'No se pudo enviar el correo desde el servidor en este momento.',
     });
   }
 });

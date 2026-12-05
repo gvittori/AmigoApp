@@ -10,13 +10,47 @@ interface SupportViewProps {
 export const SupportView: React.FC<SupportViewProps> = ({ currentUser }) => {
   const [category, setCategory] = useState('Consulta general');
   const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const mailtoHref = `mailto:amigoappdev.uy@gmail.com?subject=${encodeURIComponent(
+    `Soporte - ${category}`
+  )}&body=${encodeURIComponent(message.trim())}`;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!message.trim()) return;
-    setSubmitted(true);
-    setMessage('');
+    const trimmedMessage = message.trim();
+    if (!trimmedMessage || sending) return;
+
+    setErrorMsg('');
+    setSending(true);
+    try {
+      const res = await fetch('/api/support/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category,
+          message: trimmedMessage,
+          userEmail: currentUser.email,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(
+          data?.error || 'No se pudo enviar el correo automáticamente. Puedes enviarlo desde tu app de correo.'
+        );
+        return;
+      }
+
+      setSubmitted(true);
+      setMessage('');
+    } catch {
+      setErrorMsg('No se pudo conectar con el servidor de correo. Puedes enviarlo desde tu app de correo.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -44,14 +78,17 @@ export const SupportView: React.FC<SupportViewProps> = ({ currentUser }) => {
           {submitted ? (
             <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-2">
               <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-              <p className="text-xs font-extrabold text-emerald-900">¡Consulta enviada con éxito!</p>
+              <p className="text-xs font-extrabold text-emerald-900">¡Mensaje enviado con éxito!</p>
               <p className="text-[11px] text-emerald-700">
                 Responderemos a {currentUser.email} a la brevedad.
               </p>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setSubmitted(false)}
+                onClick={() => {
+                  setSubmitted(false);
+                  setErrorMsg('');
+                }}
                 className="text-xs py-1.5 mt-1"
               >
                 Enviar otra consulta
@@ -67,9 +104,9 @@ export const SupportView: React.FC<SupportViewProps> = ({ currentUser }) => {
                   className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-amber-500"
                 >
                   <option value="Consulta general">Consulta general</option>
-                  <option value="Cuenta de Negocio / Veterinaria">Solicitar cuenta de Negocio / Veterinaria</option>
-                  <option value="Problema con un reporte">Problema con un reporte o mapa</option>
-                  <option value="Problema técnico">Problema técnico en la app</option>
+                  <option value="Solicitar cuenta de Negocio / Veterinaria">Solicitar cuenta de Negocio / Veterinaria</option>
+                  <option value="Problema con un reporte o mapa">Problema con un reporte o mapa</option>
+                  <option value="Problema técnico en la app">Problema técnico en la app</option>
                 </select>
               </div>
 
@@ -85,8 +122,21 @@ export const SupportView: React.FC<SupportViewProps> = ({ currentUser }) => {
                 />
               </div>
 
-              <Button type="submit" fullWidth className="text-xs py-2.5">
-                Enviar mensaje a Soporte
+              {errorMsg && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl space-y-2">
+                  <p className="text-xs font-semibold text-rose-800">{errorMsg}</p>
+                  <a
+                    href={mailtoHref}
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-800 hover:text-orange-700 underline"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Enviar desde mi aplicación de correo</span>
+                  </a>
+                </div>
+              )}
+
+              <Button type="submit" disabled={sending} fullWidth className="text-xs py-2.5">
+                {sending ? 'Enviando mensaje...' : 'Enviar Mensaje'}
               </Button>
             </form>
           )}
@@ -101,9 +151,9 @@ export const SupportView: React.FC<SupportViewProps> = ({ currentUser }) => {
             <div className="space-y-2.5 text-xs text-slate-700">
               <div className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-amber-50/70 border border-amber-100">
                 <Mail className="w-4 h-4 text-amber-600 shrink-0" />
-                <div>
+                <div className="min-w-0">
                   <span className="block text-[10px] font-bold text-slate-500 uppercase">Correo de Soporte</span>
-                  <span className="font-extrabold text-slate-900">soporte@amigo.uy</span>
+                  <span className="font-extrabold text-slate-900 break-all">amigoappdev.uy@gmail.com</span>
                 </div>
               </div>
               <div className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-amber-50/70 border border-amber-100">

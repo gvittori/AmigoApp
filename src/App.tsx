@@ -8,6 +8,9 @@ import {
   LostDogReport,
   DogProfile,
   UserProfile,
+  ReportType,
+  normalizeAgeGroup,
+  normalizeColorArray,
   DEFAULT_USER_AVATAR,
   DEFAULT_PET_FACE_PLACEHOLDER,
   DEFAULT_PET_BODY_PLACEHOLDER,
@@ -28,6 +31,10 @@ import { ProfileModal } from './components/ProfileModal';
 import { SupportView } from './components/SupportView';
 import { supabase, createEphemeralClient, translateAuthError } from './lib/supabaseClient';
 
+const normalizeReportType = (raw: unknown): ReportType => {
+  return raw === 'FOUND_PET' ? 'FOUND_PET' : 'MY_PET';
+};
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
@@ -40,10 +47,12 @@ export default function App() {
 
   const [selectedReport, setSelectedReport] = useState<LostDogReport | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [reportInitialPetId, setReportInitialPetId] = useState<string | null>(null);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [lastEmail, setLastEmail] = useState('');
   const [lastPassword, setLastPassword] = useState('');
+  const recoveryLockRef = React.useRef(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -55,6 +64,7 @@ export default function App() {
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (recoveryLockRef.current) return;
       if (session?.user) {
         fetchUserProfile(session.user.id);
       } else {
@@ -187,13 +197,15 @@ export default function App() {
             name: p.name,
             species: p.species || 'PERRO',
             breed: p.breed || 'Mestizo',
-            age: p.age || 'Desconocida',
+            birthDate: p.birth_date || null,
+            ageGroup: normalizeAgeGroup(p.age_group),
+            headColor: normalizeColorArray(p.head_color),
+            bodyColor: normalizeColorArray(p.body_color),
             takesMedication: p.takes_medication || false,
             isAggressive: p.is_aggressive || false,
             photoUrl: p.photo_url || DEFAULT_PET_BODY_PLACEHOLDER,
             facePhotoUrl: p.face_photo_url || DEFAULT_PET_FACE_PLACEHOLDER,
             noseprintId: p.noseprint_id,
-            color: p.color || '',
             gender: p.gender || 'Macho',
           })));
         }
@@ -208,9 +220,12 @@ export default function App() {
           id: r.id,
           creatorId: r.creator_id,
           dogId: r.pet_id,
-          reportType: r.report_type,
+          reportType: normalizeReportType(r.report_type),
           status: r.status,
-          species: r.species,
+          species: r.species || 'PERRO',
+          ageGroup: normalizeAgeGroup(r.age_group),
+          headColor: normalizeColorArray(r.head_color),
+          bodyColor: normalizeColorArray(r.body_color),
           facePhotoUrl: r.face_photo_url,
           fullBodyPhotoUrl: r.full_body_photo_url,
           lastKnownLocation: {
@@ -273,14 +288,16 @@ export default function App() {
 
   const handleAddReport = async (newReport: LostDogReport) => {
     try {
-      const { data, error } = await supabase.from('reports').insert({
+      const basePayload = {
         creator_id: currentUser?.id,
         pet_id: newReport.dogId || null,
-        report_type: newReport.reportType,
         status: newReport.status || 'LOST',
         species: newReport.species || 'PERRO',
-        face_photo_url: newReport.facePhotoUrl || newReport.tempFacePhoto,
-        full_body_photo_url: newReport.fullBodyPhotoUrl || newReport.tempDogPhoto,
+        age_group: newReport.ageGroup || 'Desconocida',
+        head_color: (newReport.headColor || []).slice(0, 2),
+        body_color: (newReport.bodyColor || []).slice(0, 2),
+        face_photo_url: newReport.facePhotoUrl || newReport.tempFacePhoto || null,
+        full_body_photo_url: newReport.fullBodyPhotoUrl || newReport.tempDogPhoto || null,
         lat: newReport.lastKnownLocation.lat,
         lng: newReport.lastKnownLocation.lng,
         neighborhood: newReport.lastKnownLocation.neighborhood,
@@ -295,8 +312,20 @@ export default function App() {
         takes_medication: newReport.takesMedication || false,
         is_aggressive: newReport.isAggressive || false,
         updated_by: currentUser?.username || 'Usuario AMIGO',
-      }).select().single();
+      };
 
+      const { data, error } = await supabase
+        .from('reports')
+        .insert({
+          ...basePayload,
+          report_type: newReport.reportType,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        console.error('Error adding report:', error.message);
+      }
       if (data) {
         fetchAllData();
       }
@@ -304,6 +333,7 @@ export default function App() {
       console.error('Error adding report:', err);
     }
     setShowReportModal(false);
+    setReportInitialPetId(null);
     setActiveTab('feed');
   };
 
@@ -314,22 +344,58 @@ export default function App() {
         name: newDog.name,
         species: newDog.species,
         breed: newDog.breed,
-        age: newDog.age,
+        birth_date: newDog.birthDate || null,
+        age_group: newDog.ageGroup || 'Desconocida',
+        head_color: (newDog.headColor || []).slice(0, 2),
+        body_color: (newDog.bodyColor || []).slice(0, 2),
         takes_medication: newDog.takesMedication,
         is_aggressive: newDog.isAggressive,
         photo_url: newDog.photoUrl,
         face_photo_url: newDog.facePhotoUrl,
         noseprint_id: newDog.noseprintId || null,
-        color: newDog.color,
         gender: newDog.gender,
       }).select().single();
 
-      if (data) {
-        fetchAllData(currentUser?.id);
+      if (error) {
+        throw new Error(error.message);
       }
-    } catch (err) {
+      if (data) {
+        await fetchAllData(currentUser?.id);
+      }
+    } catch (err: any) {
       console.error('Error adding pet:', err);
+      throw err;
     }
+  };
+
+  const handleUpdateDog = async (updatedDog: DogProfile) => {
+    const { data, error } = await supabase
+      .from('pets')
+      .update({
+        name: updatedDog.name,
+        species: updatedDog.species,
+        breed: updatedDog.breed,
+        birth_date: updatedDog.birthDate || null,
+        age_group: updatedDog.ageGroup || 'Desconocida',
+        head_color: (updatedDog.headColor || []).slice(0, 2),
+        body_color: (updatedDog.bodyColor || []).slice(0, 2),
+        takes_medication: updatedDog.takesMedication,
+        is_aggressive: updatedDog.isAggressive,
+        photo_url: updatedDog.photoUrl,
+        face_photo_url: updatedDog.facePhotoUrl,
+        gender: updatedDog.gender,
+      })
+      .eq('id', updatedDog.id)
+      .select('id');
+
+    if (error) {
+      throw new Error(`Error al actualizar mascota: ${error.message}`);
+    }
+    if (!data || data.length === 0) {
+      throw new Error('No se pudo actualizar la mascota en la base de datos.');
+    }
+
+    await fetchAllData(currentUser?.id);
   };
 
   const handleUpdateDogPhoto = async (dogId: string, photoType: 'face' | 'body', photoUrl: string) => {
@@ -532,8 +598,8 @@ export default function App() {
 
   if (loadingSession) {
     return (
-      <div className="min-h-screen bg-amber-50 flex items-center justify-center">
-        <div className="text-amber-900 font-extrabold text-sm animate-pulse">Cargando red AMIGO...</div>
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="text-amber-800 font-extrabold text-sm animate-pulse">Cargando red AMIGO...</div>
       </div>
     );
   }
@@ -543,9 +609,13 @@ export default function App() {
       <LoginScreen
         initialEmail={lastEmail}
         initialPassword={lastPassword}
+        onRecoveryLock={(locked) => {
+          recoveryLockRef.current = locked;
+        }}
         onLoginSuccess={(profile, emailEntered, passwordEntered) => {
           if (emailEntered !== undefined) setLastEmail(emailEntered);
           if (passwordEntered !== undefined) setLastPassword(passwordEntered);
+          recoveryLockRef.current = false;
           setActiveTab('map');
           setShowAdminPanel(false);
           setShowProfileModal(false);
@@ -582,6 +652,7 @@ export default function App() {
         {activeTab === 'map' && (
           <MapView
             reports={reports}
+            currentUser={currentUser}
             onSelectReport={(report) => setSelectedReport(report)}
             onOpenReportModal={() => setShowReportModal(true)}
           />
@@ -590,6 +661,7 @@ export default function App() {
         {activeTab === 'feed' && (
           <CommunityFeed
             reports={reports}
+            currentUser={currentUser}
             onSelectReport={(report) => setSelectedReport(report)}
             onOpenReportModal={() => setShowReportModal(true)}
           />
@@ -600,12 +672,21 @@ export default function App() {
             currentUser={currentUser}
             userDogs={userDogs.filter((d) => d.ownerId === currentUser.id)}
             onAddDog={handleAddDog}
+            onUpdateDog={handleUpdateDog}
             onUpdateDogPhoto={handleUpdateDogPhoto}
+            onReportLostPet={(dog) => {
+              setReportInitialPetId(dog.id);
+              setShowReportModal(true);
+            }}
           />
         )}
 
         {activeTab === 'community' && (
-          <CommunityView />
+          <CommunityView
+            currentUser={currentUser}
+            users={users}
+            businesses={businesses}
+          />
         )}
 
         {activeTab === 'businesses' && (
@@ -623,19 +704,29 @@ export default function App() {
 
       {showReportModal && (
         <ReportModal
-          onClose={() => setShowReportModal(false)}
+          onClose={() => {
+            setShowReportModal(false);
+            setReportInitialPetId(null);
+          }}
           onSubmit={handleAddReport}
           userDogs={userDogs.filter((d) => d.ownerId === currentUser.id)}
           existingReports={reports}
+          currentUser={currentUser}
+          initialPetId={reportInitialPetId}
         />
       )}
 
       {selectedReport && (
         <DogDetailModal
           report={selectedReport}
+          allReports={reports}
+          onSelectReport={(r) => setSelectedReport(r)}
           onClose={() => setSelectedReport(null)}
           currentUser={currentUser}
-          onUpdateReportStatus={(_id, _status) => fetchAllData()}
+          onUpdateReportStatus={(id, status) => {
+            setReports((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+            fetchAllData();
+          }}
         />
       )}
 

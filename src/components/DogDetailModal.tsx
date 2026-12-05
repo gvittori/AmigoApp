@@ -1,11 +1,14 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { LostDogReport, formatReportDateTime, UserProfile } from '../types/amigo';
-import { X, MapPin, Sparkles, Copy, Check, Eye, Award, CheckCircle2, HeartHandshake, ZoomIn, Plus, Minus } from 'lucide-react';
+import { findReportMatches } from '../lib/petMatching';
+import { X, MapPin, Eye, Award, CheckCircle2, HeartHandshake, ZoomIn, Plus, Minus, Phone, Sparkles } from 'lucide-react';
 import { Button } from './ui/Button';
 import { supabase } from '../lib/supabaseClient';
 
 interface DogDetailModalProps {
   report: LostDogReport;
+  allReports?: LostDogReport[];
+  onSelectReport?: (report: LostDogReport) => void;
   onClose: () => void;
   currentUser?: UserProfile | null;
   onUpdateReportStatus?: (reportId: string, status: 'RESOLVED') => void;
@@ -15,6 +18,8 @@ interface DogDetailModalProps {
 
 export const DogDetailModal: React.FC<DogDetailModalProps> = ({
   report,
+  allReports = [],
+  onSelectReport,
   onClose,
   currentUser,
   onUpdateReportStatus,
@@ -66,10 +71,6 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
     setPan({ x: 0, y: 0 });
   };
 
-  const [flyerText, setFlyerText] = useState<string | null>(null);
-  const [loadingFlyer, setLoadingFlyer] = useState(false);
-  const [copied, setCopied] = useState(false);
-
   const [showSightingModal, setShowSightingModal] = useState(false);
   const [sightingText, setSightingText] = useState('');
   const [sightingSuccess, setSightingSuccess] = useState(false);
@@ -77,39 +78,17 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
   const [showFoundModal, setShowFoundModal] = useState(false);
   const [selectedHelper, setSelectedHelper] = useState('Joaquín Rodríguez');
   const [rescueCompleted, setRescueCompleted] = useState(false);
+  const [rescueSubmitting, setRescueSubmitting] = useState(false);
+  const [rescueError, setRescueError] = useState('');
+  const [revealedPhones, setRevealedPhones] = useState<Record<string, boolean>>({});
 
-  const handleGenerateFlyer = async () => {
-    setLoadingFlyer(true);
-    try {
-      const res = await fetch('/api/ai/flyer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          dogName: report.dogName || 'Mascota',
-          breed: report.breed || 'Mestizo',
-          neighborhood: report.lastKnownLocation.neighborhood,
-          contactPhone: report.contactPhone,
-          rewardAmount: report.rewardAmount || 0,
-          description: report.description,
-          language: 'es',
-        }),
-      });
-      const data = await res.json();
-      setFlyerText(data.flyerText);
-    } catch (err) {
-      console.error(err);
-      setFlyerText('Error al generar cartel.');
-    } finally {
-      setLoadingFlyer(false);
-    }
-  };
+  const matches = useMemo(
+    () => findReportMatches(report, allReports),
+    [report, allReports]
+  );
 
-  const handleCopyFlyer = () => {
-    if (flyerText) {
-      navigator.clipboard.writeText(flyerText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+  const toggleRevealPhone = (id: string) => {
+    setRevealedPhones((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleSightingSubmit = async (e: React.FormEvent) => {
@@ -141,8 +120,23 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
   };
 
   const handleCompleteRescue = async () => {
+    setRescueError('');
+    setRescueSubmitting(true);
     try {
-      await supabase.from('reports').update({ status: 'RESOLVED' }).eq('id', report.id);
+      const { data, error } = await supabase
+        .from('reports')
+        .update({ status: 'RESOLVED' })
+        .eq('id', report.id)
+        .select('id');
+
+      if (error || !data || data.length === 0) {
+        setRescueError(
+          error?.message || 'No se pudo confirmar el rescate en la base de datos (verifica los permisos).'
+        );
+        setRescueSubmitting(false);
+        return;
+      }
+
       if (onUpdateReportStatus) {
         onUpdateReportStatus(report.id, 'RESOLVED');
       }
@@ -151,13 +145,17 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
         await supabase.from('users').update({ score: newScore }).eq('id', currentUser.id);
         onAwardPoints(50);
       }
-    } catch (err) {
+
+      setRescueCompleted(true);
+      setTimeout(() => {
+        onClose();
+      }, 2000);
+    } catch (err: any) {
       console.error('Error completing rescue:', err);
+      setRescueError(err?.message || 'Ocurrió un error al confirmar el rescate.');
+    } finally {
+      setRescueSubmitting(false);
     }
-    setRescueCompleted(true);
-    setTimeout(() => {
-      onClose();
-    }, 2000);
   };
 
   const facePhoto = report.facePhotoUrl || report.tempFacePhoto || (report.species === 'GATO' ? 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=800&auto=format&fit=crop&q=80' : 'https://images.unsplash.com/photo-1552053831-71594a27632d?w=800&auto=format&fit=crop&q=80');
@@ -243,7 +241,7 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
             <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider ${
               report.status === 'LOST' ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
             }`}>
-              {report.status === 'LOST' ? 'Perdido' : 'Encontrado'}
+              {report.status === 'LOST' ? 'Perdido' : 'Avistado'}
             </span>
             <h2 className="text-2xl font-black text-white mt-1 flex items-center gap-2 drop-shadow-md">
               <span>{report.species === 'GATO' ? '🐱' : '🐶'}</span>
@@ -287,20 +285,39 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white p-3 rounded-2xl border border-amber-200 shadow-sm">
               <span className="text-[10px] font-bold text-slate-400 block">RAZA</span>
               <span className="text-xs font-extrabold text-slate-800 truncate block mt-0.5">{report.breed || 'Mestizo'}</span>
             </div>
             <div className="bg-white p-3 rounded-2xl border border-amber-200 shadow-sm">
+              <span className="text-[10px] font-bold text-slate-400 block">EDAD</span>
+              <span className="text-xs font-extrabold text-slate-800 truncate block mt-0.5">{report.ageGroup || 'Desconocida'}</span>
+            </div>
+            <div className="bg-white p-3 rounded-2xl border border-amber-200 shadow-sm">
               <span className="text-[10px] font-bold text-slate-400 block">RADIO ALERTA</span>
               <span className="text-xs font-extrabold text-amber-700 truncate block mt-0.5">{report.radiusKm} km</span>
             </div>
-            <div className="bg-white p-3 rounded-2xl border border-amber-200 shadow-sm col-span-2 sm:col-span-1">
+            <div className="bg-white p-3 rounded-2xl border border-amber-200 shadow-sm">
               <span className="text-[10px] font-bold text-slate-400 block">RECOMPENSA</span>
               <span className="text-xs font-extrabold text-amber-800 truncate block mt-0.5">${report.rewardAmount || 0} UYU</span>
             </div>
           </div>
+
+          {(report.headColor?.length > 0 || report.bodyColor?.length > 0) && (
+            <div className="bg-white p-3.5 rounded-2xl border border-amber-200 shadow-sm flex flex-wrap gap-2">
+              {report.headColor?.length > 0 && (
+                <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-xl bg-amber-50 text-amber-900 border border-amber-200">
+                  Cabeza: {report.headColor.join(', ')}
+                </span>
+              )}
+              {report.bodyColor?.length > 0 && (
+                <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-xl bg-orange-50 text-orange-900 border border-orange-200">
+                  Cuerpo: {report.bodyColor.join(', ')}
+                </span>
+              )}
+            </div>
+          )}
 
           <div>
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
@@ -310,6 +327,123 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
               {report.description}
             </p>
           </div>
+
+          {/* Contact Phone Reveal */}
+          <div className="bg-white p-3.5 rounded-2xl border border-amber-200 shadow-sm flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 text-xs text-slate-700 font-bold">
+              <Phone className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                {revealedPhones[report.id] ? (
+                  <a href={`tel:${report.contactPhone}`} className="text-amber-800 underline font-extrabold">
+                    {report.contactPhone}
+                  </a>
+                ) : (
+                  'Contacto del reportante disponible'
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => toggleRevealPhone(report.id)}
+              className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-extrabold transition"
+            >
+              {revealedPhones[report.id] ? 'Ocultar teléfono' : 'Ver teléfono'}
+            </button>
+          </div>
+
+          {/* Matching Section */}
+          {matches.length > 0 && (
+            <div className="bg-gradient-to-br from-amber-50 to-orange-50 border border-orange-300 rounded-2xl p-4 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-orange-600 shrink-0" />
+                  <h4 className="text-xs font-black text-amber-950 uppercase tracking-wide">
+                    Posibles coincidencias ({matches.length})
+                  </h4>
+                </div>
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-orange-500 text-white">
+                  Posible coincidencia
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {matches.map((match) => {
+                  const thumb =
+                    match.report.facePhotoUrl ||
+                    match.report.tempFacePhoto ||
+                    match.report.fullBodyPhotoUrl ||
+                    match.report.tempDogPhoto;
+                  const isPhoneVisible = Boolean(revealedPhones[match.report.id]);
+
+                  return (
+                    <div
+                      key={match.report.id}
+                      className="bg-white rounded-2xl p-3 border border-amber-200/90 shadow-xs space-y-2"
+                    >
+                      <div className="flex items-start gap-3">
+                        {thumb && (
+                          <img
+                            src={thumb}
+                            alt={match.report.dogName || 'Coincidencia'}
+                            className="w-12 h-12 rounded-xl object-cover border border-amber-200 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-slate-900 truncate">
+                              {match.report.species === 'GATO' ? '🐱' : '🐶'}{' '}
+                              {match.report.dogName || 'Mascota'}
+                            </span>
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
+                              {match.score}% · Posible coincidencia
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 truncate mt-0.5">
+                            {match.report.breed || 'Mestizo'} · {match.report.ageGroup} ·{' '}
+                            {match.report.lastKnownLocation.neighborhood}
+                          </p>
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {match.reasons.map((reason, idx) => (
+                              <span
+                                key={idx}
+                                className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-orange-50 text-orange-900 border border-orange-200/70"
+                              >
+                                {reason}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-amber-100 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => toggleRevealPhone(match.report.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-extrabold transition"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>
+                            {isPhoneVisible ? match.report.contactPhone : 'Contactar (ver teléfono)'}
+                          </span>
+                        </button>
+
+                        {onSelectReport && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectReport(match.report)}
+                            className="text-[11px] font-extrabold text-amber-800 hover:text-orange-700 underline"
+                          >
+                            Ver reporte →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Button
@@ -325,46 +459,8 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
               onClick={() => setShowFoundModal(true)}
             >
               <Award className="w-4 h-4" />
-              <span>Marcar como Encontrado (Dueño)</span>
+              <span>Marcar como Avistado (Dueño)</span>
             </Button>
-          </div>
-
-          <div className="bg-gradient-to-r from-amber-50 to-rose-50 border border-amber-300 rounded-2xl p-4 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-600" />
-                <h4 className="text-sm font-extrabold text-slate-900">
-                  Generador de Cartel WhatsApp (IA)
-                </h4>
-              </div>
-
-              {!flyerText && (
-                <button
-                  onClick={handleGenerateFlyer}
-                  disabled={loadingFlyer}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-md flex items-center gap-1.5"
-                >
-                  {loadingFlyer ? 'Generando...' : '🖨️ Generar Cartel IA'}
-                </button>
-              )}
-            </div>
-
-            {flyerText && (
-              <div className="space-y-3">
-                <pre className="text-xs text-slate-700 font-sans whitespace-pre-wrap bg-white p-3 rounded-xl border border-amber-200 max-h-48 overflow-y-auto">
-                  {flyerText}
-                </pre>
-                <div className="flex justify-end gap-2">
-                  <button
-                    onClick={handleCopyFlyer}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
-                  >
-                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copied ? '¡Copiado!' : 'Copiar Texto'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
@@ -421,7 +517,7 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
               ) : (
                 <div className="space-y-4 text-left">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-slate-900">🎉 Marcar como Encontrado</h4>
+                    <h4 className="text-base font-black text-slate-900">🎉 Marcar como Avistado</h4>
                     <button type="button" onClick={() => setShowFoundModal(false)} className="text-slate-400 hover:text-slate-700">✕</button>
                   </div>
                   <p className="text-xs text-slate-500">Selecciona al voluntario o vecino de la comunidad que ayudó en el rescate para agradecerle y otorgarle puntos.</p>
@@ -444,9 +540,17 @@ export const DogDetailModal: React.FC<DogDetailModalProps> = ({
                     <span className="text-xs text-amber-900 font-medium">Se actualizarán las estadísticas globales y se otorgarán insignias de héroe comunitario.</span>
                   </div>
 
+                  {rescueError && (
+                    <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-2xl font-semibold">
+                      {rescueError}
+                    </div>
+                  )}
+
                   <div className="flex justify-end gap-2 pt-2">
-                    <Button type="button" variant="outline" onClick={() => setShowFoundModal(false)}>Cancelar</Button>
-                    <Button type="button" onClick={handleCompleteRescue}>Confirmar Rescate Exitoso</Button>
+                    <Button type="button" variant="outline" disabled={rescueSubmitting} onClick={() => setShowFoundModal(false)}>Cancelar</Button>
+                    <Button type="button" disabled={rescueSubmitting} onClick={handleCompleteRescue}>
+                      {rescueSubmitting ? 'Confirmando...' : 'Confirmar Rescate Exitoso'}
+                    </Button>
                   </div>
                 </div>
               )}

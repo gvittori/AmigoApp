@@ -1,10 +1,81 @@
-export type ReportType = 'MY_DOG' | 'FOUND_DOG';
+export type ReportType = 'MY_PET' | 'FOUND_PET';
 
 export type DogStatus = 'LOST' | 'FOUND' | 'RESOLVED';
 
 export type PetSpecies = 'PERRO' | 'GATO';
 
 export type UserRole = 'standard' | 'business' | 'admin';
+
+export const PET_COLORS = [
+  'Blanco',
+  'Negro',
+  'Marrón',
+  'Canela',
+  'Gris',
+  'Atigrado',
+  'Naranja',
+] as const;
+
+export type PetColor = (typeof PET_COLORS)[number];
+
+export const AGE_GROUPS = [
+  'Cachorro',
+  'Joven',
+  'Adulto',
+  'Senior',
+  'Desconocida',
+] as const;
+
+export type AgeGroup = (typeof AGE_GROUPS)[number];
+
+export const normalizeAgeGroup = (raw: unknown): AgeGroup => {
+  if (typeof raw === 'string' && (AGE_GROUPS as readonly string[]).includes(raw)) {
+    return raw as AgeGroup;
+  }
+  return 'Desconocida';
+};
+
+export const normalizeColorArray = (raw: unknown): string[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .slice(0, 2);
+};
+
+export const suggestAgeGroupFromBirthDate = (birthDateStr?: string | null): AgeGroup => {
+  if (!birthDateStr) return 'Desconocida';
+  const birth = new Date(`${birthDateStr}T00:00:00`);
+  if (isNaN(birth.getTime())) return 'Desconocida';
+
+  const now = new Date();
+  if (birth > now) return 'Cachorro';
+
+  const months =
+    (now.getFullYear() - birth.getFullYear()) * 12 + (now.getMonth() - birth.getMonth());
+  if (months < 12) return 'Cachorro';
+  if (months < 36) return 'Joven';
+  if (months < 96) return 'Adulto';
+  return 'Senior';
+};
+
+export const formatAgeFromBirthDate = (birthDateStr?: string | null): string | null => {
+  if (!birthDateStr) return null;
+  const birth = new Date(`${birthDateStr}T00:00:00`);
+  if (isNaN(birth.getTime())) return null;
+
+  const now = new Date();
+  if (birth > now) return 'Recién nacido';
+
+  let months =
+    (now.getFullYear() - birth.getFullYear()) * 12 + (now.getMonth() - birth.getMonth());
+  if (now.getDate() < birth.getDate()) {
+    months = Math.max(0, months - 1);
+  }
+  if (months < 1) return 'Menos de 1 mes';
+  if (months < 12) return `${months} ${months === 1 ? 'mes' : 'meses'}`;
+  const years = Math.floor(months / 12);
+  return `${years} ${years === 1 ? 'año' : 'años'}`;
+};
 
 export const DEFAULT_USER_AVATAR =
   'data:image/svg+xml;utf8,' +
@@ -42,13 +113,15 @@ export interface DogProfile {
   name: string;
   species: PetSpecies;
   breed: string;
-  age: string;
+  birthDate?: string | null;
+  ageGroup: AgeGroup;
+  headColor: string[];
+  bodyColor: string[];
   takesMedication: boolean;
   isAggressive: boolean;
   photoUrl: string; // Full body photo
   facePhotoUrl?: string; // Face only photo
   noseprintId?: string; // Biometric code eg. NP-8892-MVD
-  color: string;
   gender: 'Macho' | 'Hembra' | 'Desconocido';
 }
 
@@ -64,6 +137,9 @@ export interface LostDogReport {
   reportType: ReportType;
   status: DogStatus;
   species: PetSpecies;
+  ageGroup: AgeGroup;
+  headColor: string[];
+  bodyColor: string[];
   lastKnownLocation: {
     lat: number;
     lng: number;
@@ -144,3 +220,57 @@ export const formatReportDateTime = (isoDate: string): string => {
     return isoDate;
   }
 };
+
+export type CommunityPostType = 'POST' | 'NEWS';
+
+export interface CommunityPostAuthor {
+  id: string;
+  username: string;
+  avatarUrl: string;
+  role: UserRole;
+  neighborhood?: string;
+  businessName?: string;
+}
+
+export interface CommunityPost {
+  id: string;
+  authorId: string;
+  postType: CommunityPostType;
+  title?: string | null;
+  content: string;
+  isPinned: boolean;
+  likesCount: number;
+  commentsCount: number;
+  likedByMe: boolean;
+  createdAt: string;
+  author?: CommunityPostAuthor;
+}
+
+export interface CommunityPostComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  content: string;
+  createdAt: string;
+  author?: CommunityPostAuthor;
+}
+
+export const formatRelativeTime = (isoDate: string): string => {
+  try {
+    const d = new Date(isoDate);
+    if (isNaN(d.getTime())) return isoDate;
+    const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+    if (diffSec < 60) return 'Ahora';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `Hace ${diffMin} min`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `Hace ${diffHours} h`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return 'Ayer';
+    if (diffDays < 7) return `Hace ${diffDays} días`;
+    return formatReportDate(isoDate);
+  } catch {
+    return isoDate;
+  }
+};
+

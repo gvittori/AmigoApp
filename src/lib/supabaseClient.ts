@@ -48,8 +48,20 @@ export const translateAuthError = (message?: string): string => {
   if (lower.includes('unable to validate email address') || lower.includes('invalid format')) {
     return 'El formato del correo electrónico no es válido.';
   }
+  if (lower.includes('token has expired') || lower.includes('invalid token') || lower.includes('otp_expired') || lower.includes('token is invalid')) {
+    return 'El código de verificación es inválido o expiró. Solicita uno nuevo.';
+  }
+  if (lower.includes('new password should be different') || lower.includes('same_password')) {
+    return 'La nueva contraseña debe ser diferente a la anterior.';
+  }
+  if (lower.includes('user not found')) {
+    return 'No encontramos un usuario registrado con ese correo.';
+  }
   if (lower.includes('rate limit')) {
     return 'Demasiados intentos. Intenta nuevamente en unos minutos.';
+  }
+  if (lower.includes('error sending recovery email') || lower.includes('error sending email')) {
+    return 'No se pudo enviar el correo de recuperación desde el servidor (revisa la configuración SMTP y la plantilla Reset Password en Supabase).';
   }
   return message;
 };
